@@ -3926,6 +3926,7 @@ class PartialEvaluator {
     const forms = [];
     let pathRect = null;
     let paintRect = null;
+    let graphicsRect = null;
     let paintObjectCount = 0;
     const normalizedCharCache = new Map();
     if (!seqCounter || !Number.isFinite(seqCounter.value)) {
@@ -4000,7 +4001,12 @@ class PartialEvaluator {
         : null;
     };
 
-    const recordPaint = (rect, clipBounds = null, objectCount = 0) => {
+    const recordPaint = (
+      rect,
+      clipBounds = null,
+      objectCount = 0,
+      childGraphicsRect = null,
+    ) => {
       const visibleRect = clipRect(rect, clipBounds);
       if (
         !Array.isArray(visibleRect) ||
@@ -4014,7 +4020,17 @@ class PartialEvaluator {
       } else {
         paintRect = visibleRect;
       }
-      paintObjectCount += objectCount;
+      // Captions can be painted inside the same form as the artwork. Keep
+      // the bounds of paths and images separate, including in nested forms.
+      if (objectCount) {
+        const bounds = childGraphicsRect || visibleRect;
+        if (graphicsRect) {
+          Util.rectBoundingBox(...bounds, graphicsRect);
+        } else {
+          graphicsRect = bounds.slice();
+        }
+        paintObjectCount += objectCount;
+      }
     };
 
     const preprocessor = new EvaluatorPreprocessor(stream, xref, stateManager);
@@ -4823,10 +4839,12 @@ class PartialEvaluator {
                       result.paintRect,
                       null,
                       result.paintObjectCount,
+                      result.graphicsRect,
                     );
                     forms.push({
                       seq,
                       paintRect: result.paintRect,
+                      graphicsRect: result.graphicsRect,
                       paintObjectCount: result.paintObjectCount,
                       textCharCount: result.chars.length,
                       formXObjectSeqs: formPath,
@@ -4887,7 +4905,7 @@ class PartialEvaluator {
           return;
         }
 
-        resolve({ chars, objects, forms, paintRect, paintObjectCount });
+        resolve({ chars, objects, forms, paintRect, graphicsRect, paintObjectCount });
       };
 
       try {
@@ -4901,7 +4919,7 @@ class PartialEvaluator {
           warn(
             `getTextContent - ignoring errors during "${task.name}" task: "${ex}".`,
           );
-          resolve({ chars, objects, forms, paintRect, paintObjectCount });
+          resolve({ chars, objects, forms, paintRect, graphicsRect, paintObjectCount });
           return;
         }
         reject(ex);
